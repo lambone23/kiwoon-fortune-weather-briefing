@@ -23,7 +23,7 @@ from src.llm.fortune_generator import generate_fortune
 
 from typing import Optional
 
-from src.scheduler.daily_job import send_daily_fortunes
+from src.scheduler.daily_job import send_daily_fortunes, SEND_TIME   # ← SEND_TIME 추가
 
 app = FastAPI()
 
@@ -42,10 +42,6 @@ app.add_middleware(
 # 슬립 중엔 프로세스 내부 스케줄러도 함께 멈춰서 발송 시각을 놓칠 수 있음(챕터4-1).
 # 이제 외부에서 이 엔드포인트를 10분마다 호출하고, 발송 시각 판단은 서버가 함.   ← "매 분 호출하는 방식으로 대체."에서 변경
 CRON_SECRET = os.getenv("CRON_SECRET")
-
-# 일괄 발송 시각(KST, "HH:MM" 형식으로 0 채워서). 가입·수정·토글 메일 문구와   ← 추가
-# notify_time 저장값에 사용. daily_job.py도 같은 환경변수를 읽어 발송 구간을 판단함.
-SEND_TIME = os.getenv("SEND_TIME", "06:00")
 
 @app.post("/cron/send-fortunes")
 def cron_send_fortunes(x_cron_secret: str = Header(None)):
