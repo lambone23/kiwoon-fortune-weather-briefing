@@ -37,6 +37,7 @@ import SajuInfoSection from "@/components/SajuInfoSection";
 import RegionSection from "@/components/RegionSection";
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { FORTUNE_LOADING_MESSAGES } from "@/lib/loadingMessages";
+import { SEND_TIME_LABEL } from "@/lib/constants";
 
 const FORTUNE_LABELS = ["총운", "재물운", "학업운", "직업운", "건강운", "연애운", "행운 컬러", "행운 소재", "행운 방향"];
 
@@ -86,7 +87,6 @@ export default function SubscribePage() {
   const [region1, setRegion1] = useState("");
   const [region2, setRegion2] = useState("");
 
-  const [notifyTime, setNotifyTime] = useState("07:30");
   const [notifyEnabled, setNotifyEnabled] = useState(true);
 
   const [loading, setLoading] = useState(false);
@@ -149,7 +149,6 @@ export default function SubscribePage() {
       const result = await subscribe({
         ...payload,
         email,
-        notify_time: notifyTime,
         notify_enabled: notifyEnabled,
       });
 
@@ -197,7 +196,7 @@ export default function SubscribePage() {
               알림 받기
             </h1>
             <p style={{ fontSize: font.size.small, color: color.textSecondary, marginBottom: spacing.xl }}>
-              이메일과 정보를 등록하면, 매일 정해진 시간에 오늘의 운세와 날씨를 보내드려요
+              이메일과 정보를 등록하면, 매일 {SEND_TIME_LABEL}에 오늘의 운세와 날씨를 보내드려요
             </p>
 
             <div style={{ position: "relative" }}>
@@ -230,16 +229,12 @@ export default function SubscribePage() {
                       <IconClockOutline size={16} color={color.point} aria-hidden="true" />
                       <span style={sectionLabelStyle}>알림 설정</span>
                     </div>
-                    <label style={labelStyle}>
-                      알림 받을 시간
-                      <input
-                        type="time"
-                        value={notifyTime}
-                        onChange={(e) => setNotifyTime(e.target.value)}
-                        style={inputStyle}
-                        required
-                      />
-                    </label>
+                    <div style={labelStyle}>
+                      알림 발송 시각
+                      <div style={{ padding: "10px 12px", borderRadius: "8px", border: `0.5px solid ${color.borderField}`, background: color.bgPage, color: color.textSecondary, fontSize: font.size.label }}>
+                        매일 {SEND_TIME_LABEL}에 발송돼요
+                      </div>
+                    </div> 
                     <div style={{ display: "flex", alignItems: "center", gap: spacing.sm }}>
                       <span style={{ fontSize: font.size.body, color: color.textSecondary }}>매일 알림 받기</span>
                       <button
