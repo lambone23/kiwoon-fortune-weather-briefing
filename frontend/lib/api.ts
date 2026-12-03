@@ -22,7 +22,6 @@ export type SubscribeRequest = FortuneRequest & {
   email: string;
   region_1: string;
   region_2: string;
-  notify_time?: string;     // ← "notify_time: string;" 에서 변경 (? 추가)
   notify_enabled: boolean;
 };
 
@@ -36,7 +35,6 @@ export type UpdateSubscriberRequest = Partial<{
   gender: string;
   region_1: string;
   region_2: string;
-  notify_time: string;
 }>;
 
 async function handleResponse(res: Response) {
