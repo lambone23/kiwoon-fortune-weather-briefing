@@ -229,12 +229,9 @@ export default function SubscribePage() {
                       <IconClockOutline size={16} color={color.point} aria-hidden="true" />
                       <span style={sectionLabelStyle}>알림 설정</span>
                     </div>
-                    <div style={labelStyle}>
-                      알림 발송 시각
-                      <div style={{ padding: "10px 12px", borderRadius: "8px", border: `0.5px solid ${color.borderField}`, background: color.bgPage, color: color.textSecondary, fontSize: font.size.label }}>
-                        매일 {SEND_TIME_LABEL}에 발송돼요
-                      </div>
-                    </div> 
+                    <p style={{ fontSize: font.size.body, color: color.textSecondary, margin: 0 }}>
+                      매일 {SEND_TIME_LABEL}에 발송돼요
+                    </p>
                     <div style={{ display: "flex", alignItems: "center", gap: spacing.sm }}>
                       <span style={{ fontSize: font.size.body, color: color.textSecondary }}>매일 알림 받기</span>
                       <button
