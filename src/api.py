@@ -38,10 +38,14 @@ app.add_middleware(
 )
 
 # 스케줄러(APScheduler) → 외부 Cron(cron-job.org) 전환.
-# Render Free 플랜은 비활성 시 인스턴스가 슬립 상태로 들어가는데, 슬립 중엔
-# 프로세스 내부 스케줄러도 함께 멈춰서 발송 시각을 놓칠 수 있음(챕터4-1).
-# 이제 외부에서 이 엔드포인트를 매 분 호출하는 방식으로 대체.
+# Render Free 플랜은 비활성 시 인스턴스가 슬립 상태로 들어가는데,
+# 슬립 중엔 프로세스 내부 스케줄러도 함께 멈춰서 발송 시각을 놓칠 수 있음(챕터4-1).
+# 이제 외부에서 이 엔드포인트를 10분마다 호출하고, 발송 시각 판단은 서버가 함.   ← "매 분 호출하는 방식으로 대체."에서 변경
 CRON_SECRET = os.getenv("CRON_SECRET")
+
+# 일괄 발송 시각(KST, "HH:MM" 형식으로 0 채워서). 가입·수정·토글 메일 문구와   ← 추가
+# notify_time 저장값에 사용. daily_job.py도 같은 환경변수를 읽어 발송 구간을 판단함.
+SEND_TIME = os.getenv("SEND_TIME", "06:00")
 
 @app.post("/cron/send-fortunes")
 def cron_send_fortunes(x_cron_secret: str = Header(None)):
@@ -87,7 +91,6 @@ class SubscribeRequest(BaseModel):
     gender: str
     region_1: str
     region_2: str
-    notify_time: str
     notify_enabled: bool = True
 
 class UpdateSubscriberRequest(BaseModel):
@@ -100,7 +103,6 @@ class UpdateSubscriberRequest(BaseModel):
     gender: Optional[str] = None
     region_1: Optional[str] = None
     region_2: Optional[str] = None
-    notify_time: Optional[str] = None
 
 class ResendLinkRequest(BaseModel):
     email: str
@@ -161,7 +163,7 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
         gender=req.gender,
         region_1=req.region_1,
         region_2=req.region_2,
-        notify_time=req.notify_time,
+        notify_time=SEND_TIME,           # ← req.notify_time 에서 변경
         notify_enabled=req.notify_enabled,
         manage_token=manage_token,
     )
@@ -179,7 +181,7 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
             html_body=build_notification_email(
                 title="신청이 완료됐어요",
                 message_lines=[
-                    f"매일 <b>{req.notify_time}</b>에 오늘의 운세 브리핑을 보내드릴게요.",
+                    f"매일 <b>{SEND_TIME}</b>에 오늘의 운세 브리핑을 보내드릴게요.",   # ← req.notify_time 에서 변경
                     f"날씨 지역 : {req.region_1} {req.region_2}",
                 ],
                 manage_link=manage_link,
@@ -243,8 +245,6 @@ def update_subscriber_info(token: str, req: UpdateSubscriberRequest, db: Session
         subscriber.region_1 = req.region_1
     if req.region_2 is not None:
         subscriber.region_2 = req.region_2
-    if req.notify_time is not None:
-        subscriber.notify_time = req.notify_time
 
     db.commit()
     db.refresh(subscriber)
@@ -266,7 +266,7 @@ def update_subscriber_info(token: str, req: UpdateSubscriberRequest, db: Session
                 f"생년월일 : {subscriber.calendar_type} {subscriber.birth_year}-{subscriber.birth_month:02d}-{subscriber.birth_day:02d}",
                 f"태어난 시간 : {birth_time_text} · 성별 : {subscriber.gender}",
                 f"날씨 지역 : {subscriber.region_1} {subscriber.region_2}",
-                f"알림 시간 : {subscriber.notify_time} · 알림 상태 : {'켜짐' if subscriber.notify_enabled else '꺼짐'}",
+                f"알림 시간 : 매일 {SEND_TIME} · 알림 상태 : {'켜짐' if subscriber.notify_enabled else '꺼짐'}", # ← subscriber.notify_time 에서 변경
             ],
             manage_link=manage_link,
             accent_color="#3D4B6E",
@@ -308,7 +308,7 @@ def toggle_notify(token: str, db: Session = Depends(get_db)):
         html_body=build_notification_email(
             title=f"알림이 {status_text}으로 변경되었어요",
             message_lines=[
-                f"매일 {subscriber.notify_time}에 브리핑을 받아보실 수 있어요." if subscriber.notify_enabled
+                f"매일 {SEND_TIME}에 브리핑을 받아보실 수 있어요." if subscriber.notify_enabled   # ← subscriber.notify_time 에서 변경
                 else "알림이 꺼져서 더 이상 브리핑 메일이 가지 않아요.",
             ],
             manage_link=manage_link,
