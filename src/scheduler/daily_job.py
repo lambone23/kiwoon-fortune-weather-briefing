@@ -6,7 +6,8 @@
 """
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from src.db.database import SessionLocal
@@ -19,9 +20,34 @@ from zoneinfo import ZoneInfo
 
 KST = ZoneInfo("Asia/Seoul")
 
+# ── 일괄 발송 설정 ──
+# 발송 시각(KST). Render 환경변수 SEND_TIME("HH:MM")으로 지정하고,
+# 없거나 형식이 틀리면 06:00. api.py도 이 값을 가져다 가입/수정 메일 문구에 사용함.
+DEFAULT_SEND_TIME = "06:00"
+# 발송 시각 이후 이 시간(분) 동안 호출되면 발송 대상을 조회함.
+# cron 호출 간격(10분)보다 길어야 지연/실패 시 재시도 기회가 생김.
+SEND_WINDOW_MINUTES = 30
+
+def _parse_send_time(raw: str) -> tuple[str, int]:
+    """
+    "H:MM"/"HH:MM" 문자열을 ("HH:MM", 하루 중 분)으로 변환.
+    형식이 틀리면 기본값(06:00)으로 대체해서 서버 시작이 막히지 않게 함.
+    """
+    try:
+        hour_str, minute_str = raw.strip().split(":")
+        hour, minute = int(hour_str), int(minute_str)
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            raise ValueError
+    except (ValueError, AttributeError):
+        print(f"[스케줄러] SEND_TIME 값이 올바르지 않아 기본값 {DEFAULT_SEND_TIME}을 사용합니다: {raw!r}")
+        hour, minute = (int(x) for x in DEFAULT_SEND_TIME.split(":"))
+    return f"{hour:02d}:{minute:02d}", hour * 60 + minute
+
+SEND_TIME, SEND_MINUTE_OF_DAY = _parse_send_time(os.getenv("SEND_TIME", DEFAULT_SEND_TIME))
+
+
 FORTUNE_LABELS = ["총운", "재물운", "학업운", "직업운", "건강운", "연애운",
                   "행운 컬러", "행운 소재", "행운 방향"]
-
 
 # 13지지(야자시/조자시 분리) hour → 라벨 매핑.
 # frontend/lib/saju/timeBranches.ts의 JIJI_OPTIONS와 동일한 값이어야 함.
@@ -86,7 +112,7 @@ def _build_text_body(subscriber: Subscriber, weather_text: str, fortune_text: st
 {fortune_text}
 
 ---
-지역, 생년월일시, 알림 시간 등 정보를 바꾸고 싶으시면 아래 링크에서 관리하실 수 있어요:
+지역, 생년월일시 등 정보를 바꾸거나 알림을 켜고 끄고 싶으시면 아래 링크에서 관리하실 수 있어요:
 {manage_link}
 
 이 링크는 비밀번호와 같은 역할을 합니다. 다른 사람과 공유하지 마세요.
@@ -170,7 +196,7 @@ def _build_html_body(subscriber: Subscriber, weather_text: str, fortune_text: st
   </div>
 
   <p style="margin:0 0 6px; font-size:12px; color:#5F5E5A; line-height:1.6; text-align:center;">
-    지역·생년월일시·알림 시간은 아래 링크에서 변경할 수 있어요.
+    지역·생년월일시 변경과 알림 설정은 아래 링크에서 할 수 있어요.
   </p>
   <p style="margin:0 0 14px; font-size:11px; color:#8A8578; text-align:center;">
     본인 확인용 비밀 링크이니 공유하지 마세요.
@@ -188,25 +214,29 @@ def _build_html_body(subscriber: Subscriber, weather_text: str, fortune_text: st
 </div>
 """
 
-
-def get_due_subscribers(db: Session) -> list[Subscriber]:
+def get_current_send_slot_date(now: datetime):
     """
-    현재 시각(HH:MM)과 notify_time이 일치하고, notify_enabled=True인
-    구독자 목록을 DB에서 조회.
-
-    Returns:
-        list[Subscriber]: 지금 발송 대상인 구독자 리스트
+    지금이 발송 구간(SEND_TIME 이후 SEND_WINDOW_MINUTES분 이내)이면 그 발송 슬롯의
+    날짜(KST)를, 아니면 None을 반환. 자정을 넘기는 시각 설정도 처리함.
     """
-    now = datetime.now(KST)
-    current_time_str = now.strftime("%H:%M")
+    now_min = now.hour * 60 + now.minute
+    elapsed = (now_min - SEND_MINUTE_OF_DAY) % 1440
+    if elapsed >= SEND_WINDOW_MINUTES:
+        return None
+    return (now - timedelta(minutes=elapsed)).date()
 
-    subscribers = db.query(Subscriber).filter(
+def get_due_subscribers(db: Session, slot_date) -> list[Subscriber]:
+    """
+    발송 대상 = notify_enabled=True 이고, 이번 슬롯(slot_date)에 아직 발송하지 않은 구독자.
+    (last_sent_date가 비어 있거나 slot_date보다 이전)
+    """
+    return db.query(Subscriber).filter(
         Subscriber.notify_enabled == True,
-        Subscriber.notify_time == current_time_str,
+        or_(
+            Subscriber.last_sent_date.is_(None),
+            Subscriber.last_sent_date < slot_date,
+        ),
     ).all()
-
-    return subscribers
-
 
 def send_fortune_to_subscriber(subscriber: Subscriber) -> None:
     """
@@ -243,21 +273,32 @@ def send_fortune_to_subscriber(subscriber: Subscriber) -> None:
     
 def send_daily_fortunes() -> None:
     """
-    지금 이 시각에 알림을 받기로 한 모든 구독자에게 오늘의 운세를 발송.
-    - 스케줄러(APScheduler든 외부 Cron이든)가 호출하는 최종 진입점 함수.
+    외부 Cron(cron-job.org)이 10분마다 호출하는 최종 진입점.
+    - 발송 구간(SEND_TIME 이후 30분)이 아니면 DB를 건드리지 않고 바로 반환
+      (Neon 컴퓨트가 깨어나지 않도록).
+    - 구간 안이면 오늘 아직 안 받은 활성 구독자에게 발송하고 발송일을 기록.
+      같은 구간에 여러 번 호출돼도 중복 발송되지 않고, 실패한 사람은 다음 호출에서 재시도됨.
     - 한 명 발송이 실패해도 나머지 발송은 계속 진행되도록 개별 예외 처리.
     """
+    slot_date = get_current_send_slot_date(datetime.now(KST))
+    if slot_date is None:
+        return
+
     db = SessionLocal()
     try:
-        due_subscribers = get_due_subscribers(db)
-        print(f"[스케줄러] 발송 대상 {len(due_subscribers)}명 확인됨")
+        due_subscribers = get_due_subscribers(db, slot_date)
+        print(f"[스케줄러] 발송 대상 {len(due_subscribers)}명 확인됨 (슬롯 {slot_date})")
 
         for subscriber in due_subscribers:
+            email = subscriber.email
             try:
                 send_fortune_to_subscriber(subscriber)
-                print(f"[스케줄러] 발송 성공: {subscriber.email}")
+                subscriber.last_sent_date = slot_date
+                db.commit()
+                print(f"[스케줄러] 발송 성공: {email}")
             except Exception as e:
-                print(f"[스케줄러] 발송 실패: {subscriber.email}, 사유: {e}")
+                db.rollback()
+                print(f"[스케줄러] 발송 실패: {email}, 사유: {e}")
     finally:
         db.close()
 
