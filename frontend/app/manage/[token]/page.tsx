@@ -34,6 +34,7 @@ import RegionSection from "@/components/RegionSection";
 import LoadingOverlay from "@/components/LoadingOverlay";
 import ConfirmModal from "@/components/ConfirmModal";
 import { SAVE_LOADING_MESSAGES } from "@/lib/loadingMessages";
+import { SEND_TIME_LABEL } from "@/lib/constants";
 
 export default function ManagePage() {
   const router = useRouter();
@@ -56,7 +57,6 @@ export default function ManagePage() {
   const [region2, setRegion2] = useState("");
   const [pendingRegion2, setPendingRegion2] = useState("");
 
-  const [notifyTime, setNotifyTime] = useState("07:30");
   const [notifyEnabled, setNotifyEnabled] = useState(true);
 
   const [saving, setSaving] = useState(false);
@@ -83,7 +83,6 @@ export default function ManagePage() {
         setGender(data.gender);
         setRegion1(data.region_1);
         setPendingRegion2(data.region_2);
-        setNotifyTime(data.notify_time);
         setNotifyEnabled(data.notify_enabled);
         setOriginalNotifyEnabled(data.notify_enabled);
       })
@@ -120,7 +119,6 @@ export default function ManagePage() {
         gender,
         region_1: region1,
         region_2: region2,
-        notify_time: notifyTime,
       });
 
       setSaveMessage("변경사항이 저장되었어요.");
@@ -299,16 +297,9 @@ export default function ManagePage() {
                     <IconClock size={16} color={color.point} aria-hidden="true" />
                     <span style={sectionLabelStyle}>알림 설정</span>
                   </div>
-                  <label style={labelStyle}>
-                    알림 받을 시간
-                    <input
-                      type="time"
-                      value={notifyTime}
-                      onChange={(e) => setNotifyTime(e.target.value)}
-                      style={inputStyle}
-                      required
-                    />
-                  </label>
+                  <p style={{ fontSize: font.size.body, color: color.textSecondary, margin: 0 }}>
+                    매일 {SEND_TIME_LABEL}에 발송돼요
+                  </p>
                   <div style={{ display: "flex", alignItems: "center", gap: spacing.sm }}>
                     <span style={{ fontSize: font.size.body, color: color.textSecondary }}>매일 알림 받기</span>
                     <button
